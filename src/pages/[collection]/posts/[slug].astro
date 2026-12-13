@@ -1,5 +1,5 @@
 ---
-import { getCollection, type CollectionEntry } from 'astro:content';
+import { getCollection, render, type CollectionEntry } from 'astro:content';
 import PostLayout from '../../../layouts/PostLayout.astro';
 
 type Coll = 'leadership' | 'security' | 'talks';
@@ -11,7 +11,7 @@ export async function getStaticPaths() {
     const entries = await getCollection(name);
     for (const entry of entries) {
       paths.push({
-        params: { collection: name, slug: entry.slug },
+        params: { collection: name, slug: entry.id },
         props: { entry, collection: name },
       });
     }
@@ -25,7 +25,7 @@ interface Props {
 }
 
 const { entry, collection } = Astro.props;
-const { Content } = await entry.render();
+const { Content } = await render(entry);
 ---
 
 <PostLayout

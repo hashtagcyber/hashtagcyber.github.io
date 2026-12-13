@@ -28,7 +28,7 @@ const sorted = [...entries].sort(
     <div class="grid gap-8">
       {sorted.map((entry) => (
         <PostCard
-          href={`/${collection}/posts/${entry.slug}`}
+          href={`/${collection}/posts/${entry.id}`}
           title={entry.data.title}
           description={entry.data.description}
           pubDate={entry.data.pubDate}
