@@ -17,19 +17,19 @@ const [leadershipTop, securityTop, talksTop] = await Promise.all([
 
 const featured = [
   leadershipTop && {
-    href: `/leadership/posts/${leadershipTop.slug}`,
+    href: `/leadership/posts/${leadershipTop.id}`,
     title: leadershipTop.data.title,
     description: leadershipTop.data.description,
     pubDate: leadershipTop.data.pubDate,
   },
   securityTop && {
-    href: `/security/posts/${securityTop.slug}`,
+    href: `/security/posts/${securityTop.id}`,
     title: securityTop.data.title,
     description: securityTop.data.description,
     pubDate: securityTop.data.pubDate,
   },
   talksTop && {
-    href: `/talks/posts/${talksTop.slug}`,
+    href: `/talks/posts/${talksTop.id}`,
     title: talksTop.data.title,
     description: talksTop.data.description,
     pubDate: talksTop.data.pubDate,
