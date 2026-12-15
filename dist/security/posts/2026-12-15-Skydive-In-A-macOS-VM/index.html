@@ -1,0 +1,549 @@
+<!DOCTYPE html><html lang="en"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><meta name="description" content="Give Skydive a Mac of its own: a macOS guest built from Apple's Virtualization framework, with mic and speakers passed through and the network fenced off from your LAN."><title>Running ChatGPT Skydive in a macOS VM, With No Extra Software</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/_astro/BaseLayout.DGbiUxmR.css"></head> <body class="min-h-screen bg-gray-50"> <header class="bg-white shadow-sm"> <div class="container mx-auto px-4 py-4"> <nav class="flex justify-between items-center"> <a href="/" class="text-xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+Matt Domko
+</a> <div class="hidden md:flex space-x-6"> <a href="/leadership" class="text-gray-700 hover:text-primary">Leadership</a><a href="/security" class="text-gray-700 hover:text-primary">Security</a><a href="/talks" class="text-gray-700 hover:text-primary">Talks</a><a href="/tools" class="text-gray-700 hover:text-primary">Tools</a><a href="/books" class="text-gray-700 hover:text-primary">Books</a><a href="/about" class="text-gray-700 hover:text-primary">About</a><a href="/contact" class="text-gray-700 hover:text-primary">Contact</a> </div> <button class="md:hidden text-gray-700" id="menu-toggle" aria-label="Toggle menu"> <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"> <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"></path> </svg> </button> </nav> <div class="md:hidden hidden" id="mobile-menu"> <div class="flex flex-col space-y-4 py-4"> <a href="/leadership" class="text-gray-700 hover:text-primary">Leadership</a><a href="/security" class="text-gray-700 hover:text-primary">Security</a><a href="/talks" class="text-gray-700 hover:text-primary">Talks</a><a href="/tools" class="text-gray-700 hover:text-primary">Tools</a><a href="/books" class="text-gray-700 hover:text-primary">Books</a><a href="/contact" class="text-gray-700 hover:text-primary">Contact</a> </div> </div> </div> </header><script type="module">var e=document.getElementById(`menu-toggle`),t=document.getElementById(`mobile-menu`);e&&t&&e.addEventListener(`click`,()=>t.classList.toggle(`hidden`));</script> <main class="container mx-auto px-4 py-8">  <article class="max-w-3xl mx-auto"> <div class="mb-8"> <a href="/security" class="text-sm text-primary hover:underline">
+&larr; Back to Security </a> </div> <header class="mb-8"> <h1 class="text-4xl font-bold mb-2">Running ChatGPT Skydive in a macOS VM, With No Extra Software</h1> <div class="text-gray-600 mb-4"> <time datetime="2026-12-15T00:00:00.000Z">December 14, 2026</time> </div> <div class="flex flex-wrap gap-2"> <span class="bg-gray-100 text-gray-800 text-xs px-3 py-1 rounded-full">security</span><span class="bg-gray-100 text-gray-800 text-xs px-3 py-1 rounded-full">ai</span> </div> </header> <div class="prose prose-lg max-w-none">  <h2 id="why-put-skydive-in-a-vm">Why put Skydive in a VM</h2>
+<p>Skydive is the computer-control mode OpenAI added to the ChatGPT desktop app for Mac on December 14, 2026. You speak or type, and it watches your screen and clicks, types and navigates for you (<a href="https://openai.com/index/meet-skydive/">Meet Skydive</a>).</p>
+<p>That means an agent with Screen Recording and Accessibility rights on the Mac where your mail, password manager and work sessions live. A macOS virtual machine gives it a Mac of its own: a clean guest with only the apps and accounts you choose to put there, and a disk image you can copy before a risky task and delete afterwards.</p>
+<p>macOS can run that guest itself. The Virtualization framework ships in the OS, and about 250 lines of Swift turn it into a working VM with the host’s microphone and speakers attached, so Skydive’s voice mode works inside the guest.</p>
+<p>OpenAI’s pages do not mention virtual machines. The steps below use Apple’s documented APIs and OpenAI’s documented setup flow.</p>
+<p>Want your agent to do the build for you? Hand it <a href="/skybox.md">skybox.md</a>. It is this post rewritten as a runbook.</p>
+<h2 id="what-you-need">What you need</h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Host Mac</td>
+<td>Apple silicon. Intel Macs cannot run macOS guests with this framework.</td>
+</tr>
+<tr>
+<td>Host macOS</td>
+<td>26 or later, so it can install a macOS 26 guest. Skydive requires macOS 26 or later (<a href="https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac">OpenAI help</a>).</td>
+</tr>
+<tr>
+<td>Free disk</td>
+<td>About 60 GB: roughly 20 GB for the installer download plus the guest disk as it fills.</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>16 GB or more on the host. The guest takes 8 GB.</td>
+</tr>
+<tr>
+<td>ChatGPT plan</td>
+<td>Pro (outside the EEA, UK and Switzerland) or a Business Premium seat. Plus and Business Standard do not include Skydive.</td>
+</tr>
+<tr>
+<td>Compiler</td>
+<td>Apple’s Xcode Command Line Tools.</td>
+</tr>
+</tbody>
+</table>
+<p>Everything used here comes from Apple. The Virtualization framework is part of macOS, and the Command Line Tools install with <code>xcode-select --install</code>.</p>
+<h2 id="build-the-vm-app">Build the VM app</h2>
+<p>The whole VM host is three text files and four commands. I call the app Skybox.</p>
+<ol>
+<li>Install Apple’s compiler: <code>xcode-select --install</code>.</li>
+<li>Make a folder: <code>mkdir ~/skybox &amp;&amp; cd ~/skybox</code>.</li>
+<li>Save the three files below into it.</li>
+<li>Run the build commands at the end of this section.</li>
+</ol>
+<h3 id="mainswift">main.swift</h3>
+<p>On first launch this downloads the newest macOS your Mac can virtualize and installs it. On every later launch it boots the guest. The audio lines are explained in the microphone section.</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="swift"><code><span class="line"><span style="color:#F97583">import</span><span style="color:#B392F0"> Cocoa</span></span>
+<span class="line"><span style="color:#F97583">import</span><span style="color:#B392F0"> AVFoundation</span></span>
+<span class="line"><span style="color:#F97583">import</span><span style="color:#B392F0"> Virtualization</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">// Sizing. Change these before the first launch; the disk size is fixed at install time.</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> cpuCount </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> 4</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> memoryGiB: </span><span style="color:#79B8FF">UInt64</span><span style="color:#F97583"> =</span><span style="color:#79B8FF"> 8</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> diskGiB: </span><span style="color:#79B8FF">UInt64</span><span style="color:#F97583"> =</span><span style="color:#79B8FF"> 80</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> gib: </span><span style="color:#79B8FF">UInt64</span><span style="color:#F97583"> =</span><span style="color:#79B8FF"> 1</span><span style="color:#F97583"> &lt;&lt;</span><span style="color:#79B8FF"> 30</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> fm </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> FileManager.default</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> vmDir </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> fm.homeDirectoryForCurrentUser.</span><span style="color:#79B8FF">appendingPathComponent</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Skybox.bundle"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> diskURL </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> vmDir.</span><span style="color:#79B8FF">appendingPathComponent</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Disk.img"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> auxURL </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> vmDir.</span><span style="color:#79B8FF">appendingPathComponent</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"AuxiliaryStorage"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> machineIDURL </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> vmDir.</span><span style="color:#79B8FF">appendingPathComponent</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"MachineIdentifier"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> hardwareModelURL </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> vmDir.</span><span style="color:#79B8FF">appendingPathComponent</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"HardwareModel"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> ipswURL </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> vmDir.</span><span style="color:#79B8FF">appendingPathComponent</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"RestoreImage.ipsw"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> installedMarkerURL </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> vmDir.</span><span style="color:#79B8FF">appendingPathComponent</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Installed"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">struct</span><span style="color:#B392F0"> SkyboxError</span><span style="color:#E1E4E8">: </span><span style="color:#B392F0">LocalizedError </span><span style="color:#E1E4E8">{</span></span>
+<span class="line"><span style="color:#F97583">    let</span><span style="color:#E1E4E8"> message: </span><span style="color:#79B8FF">String</span></span>
+<span class="line"><span style="color:#F97583">    init</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> message: </span><span style="color:#79B8FF">String</span><span style="color:#E1E4E8">) { </span><span style="color:#79B8FF">self</span><span style="color:#E1E4E8">.message </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> message }</span></span>
+<span class="line"><span style="color:#F97583">    var</span><span style="color:#E1E4E8"> errorDescription: </span><span style="color:#79B8FF">String</span><span style="color:#F97583">?</span><span style="color:#E1E4E8"> { message }</span></span>
+<span class="line"><span style="color:#E1E4E8">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">final</span><span style="color:#F97583"> class</span><span style="color:#B392F0"> AppDelegate</span><span style="color:#E1E4E8">: </span><span style="color:#B392F0">NSObject</span><span style="color:#E1E4E8">, </span><span style="color:#B392F0">NSApplicationDelegate</span><span style="color:#E1E4E8">, </span><span style="color:#B392F0">VZVirtualMachineDelegate </span><span style="color:#E1E4E8">{</span></span>
+<span class="line"><span style="color:#F97583">    var</span><span style="color:#E1E4E8"> window: NSWindow</span><span style="color:#F97583">!</span></span>
+<span class="line"><span style="color:#F97583">    let</span><span style="color:#E1E4E8"> vmView </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtualMachineView</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#F97583">    var</span><span style="color:#E1E4E8"> vm: VZVirtualMachine</span><span style="color:#F97583">?</span></span>
+<span class="line"><span style="color:#F97583">    var</span><span style="color:#E1E4E8"> installer: VZMacOSInstaller</span><span style="color:#F97583">?</span></span>
+<span class="line"><span style="color:#F97583">    var</span><span style="color:#E1E4E8"> observers: [NSKeyValueObservation] </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> []</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> applicationDidFinishLaunching</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> notification: Notification) {</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> menu </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> NSMenu</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> appItem </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> NSMenuItem</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        appItem.submenu </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> NSMenu</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        appItem.submenu</span><span style="color:#F97583">?</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">addItem</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">withTitle</span><span style="color:#E1E4E8">: </span><span style="color:#9ECBFF">"Quit Skybox"</span><span style="color:#E1E4E8">, </span><span style="color:#79B8FF">action</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">#selector</span><span style="color:#E1E4E8">(NSApplication.</span><span style="color:#B392F0">terminate</span><span style="color:#E1E4E8">(_:)), </span><span style="color:#79B8FF">keyEquivalent</span><span style="color:#E1E4E8">: </span><span style="color:#9ECBFF">"q"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">        menu.</span><span style="color:#79B8FF">addItem</span><span style="color:#E1E4E8">(appItem)</span></span>
+<span class="line"><span style="color:#E1E4E8">        NSApp.mainMenu </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> menu</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#E1E4E8">        window </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> NSWindow</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">contentRect</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">NSRect</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">x</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">0</span><span style="color:#E1E4E8">, </span><span style="color:#79B8FF">y</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">0</span><span style="color:#E1E4E8">, </span><span style="color:#79B8FF">width</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">1440</span><span style="color:#E1E4E8">, </span><span style="color:#79B8FF">height</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">900</span><span style="color:#E1E4E8">),</span></span>
+<span class="line"><span style="color:#79B8FF">                          styleMask</span><span style="color:#E1E4E8">: [.titled, .closable, .miniaturizable, .resizable],</span></span>
+<span class="line"><span style="color:#79B8FF">                          backing</span><span style="color:#E1E4E8">: .buffered, </span><span style="color:#79B8FF">defer</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">false</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">        vmView.capturesSystemKeys </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> true</span></span>
+<span class="line"><span style="color:#E1E4E8">        vmView.automaticallyReconfiguresDisplay </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> true</span></span>
+<span class="line"><span style="color:#E1E4E8">        window.contentView </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> vmView</span></span>
+<span class="line"><span style="color:#E1E4E8">        window.</span><span style="color:#79B8FF">center</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        window.</span><span style="color:#79B8FF">makeKeyAndOrderFront</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">nil</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">        NSApp.</span><span style="color:#79B8FF">activate</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">ignoringOtherApps</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">true</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#79B8FF">        status</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Skybox"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">        try?</span><span style="color:#E1E4E8"> fm.</span><span style="color:#79B8FF">createDirectory</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">at</span><span style="color:#E1E4E8">: vmDir, </span><span style="color:#79B8FF">withIntermediateDirectories</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">true</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">        // Ask the host for the microphone before the VM starts, so the</span></span>
+<span class="line"><span style="color:#6A737D">        // guest's input stream has audio from the first boot.</span></span>
+<span class="line"><span style="color:#E1E4E8">        AVCaptureDevice.</span><span style="color:#79B8FF">requestAccess</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">for</span><span style="color:#E1E4E8">: .audio) { </span><span style="color:#79B8FF">_</span><span style="color:#F97583"> in</span></span>
+<span class="line"><span style="color:#E1E4E8">            DispatchQueue.main.</span><span style="color:#79B8FF">async</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#F97583">                if</span><span style="color:#E1E4E8"> fm.</span><span style="color:#79B8FF">fileExists</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">atPath</span><span style="color:#E1E4E8">: installedMarkerURL.path) {</span></span>
+<span class="line"><span style="color:#79B8FF">                    self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">boot</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">                } </span><span style="color:#F97583">else</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#79B8FF">                    self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">fetchInstaller</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">                }</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#E1E4E8">        }</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> applicationShouldTerminateAfterLastWindowClosed</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> sender: NSApplication) </span><span style="color:#F97583">-&gt;</span><span style="color:#79B8FF"> Bool</span><span style="color:#E1E4E8"> { </span><span style="color:#79B8FF">true</span><span style="color:#E1E4E8"> }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">    // MARK: Shared configuration</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> makeConfiguration</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">platform</span><span style="color:#E1E4E8">: VZMacPlatformConfiguration,</span></span>
+<span class="line"><span style="color:#B392F0">                           minCPU</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">Int</span><span style="color:#F97583"> =</span><span style="color:#79B8FF"> 1</span><span style="color:#E1E4E8">, </span><span style="color:#B392F0">minMemory</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">UInt64</span><span style="color:#F97583"> =</span><span style="color:#79B8FF"> 0</span><span style="color:#E1E4E8">) </span><span style="color:#F97583">throws</span><span style="color:#F97583"> -&gt;</span><span style="color:#E1E4E8"> VZVirtualMachineConfiguration {</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> config </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtualMachineConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.platform </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> platform</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.bootLoader </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacOSBootLoader</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#E1E4E8">        config.cpuCount </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> min</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">max</span><span style="color:#E1E4E8">(cpuCount, minCPU, VZVirtualMachineConfiguration.minimumAllowedCPUCount),</span></span>
+<span class="line"><span style="color:#E1E4E8">                              VZVirtualMachineConfiguration.maximumAllowedCPUCount)</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.memorySize </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> min</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">max</span><span style="color:#E1E4E8">(memoryGiB </span><span style="color:#F97583">*</span><span style="color:#E1E4E8"> gib, minMemory, VZVirtualMachineConfiguration.minimumAllowedMemorySize),</span></span>
+<span class="line"><span style="color:#E1E4E8">                                VZVirtualMachineConfiguration.maximumAllowedMemorySize)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> graphics </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacGraphicsDeviceConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        graphics.displays </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [</span><span style="color:#79B8FF">VZMacGraphicsDisplayConfiguration</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">widthInPixels</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">1920</span><span style="color:#E1E4E8">, </span><span style="color:#79B8FF">heightInPixels</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">1200</span><span style="color:#E1E4E8">, </span><span style="color:#79B8FF">pixelsPerInch</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">80</span><span style="color:#E1E4E8">)]</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.graphicsDevices </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [graphics]</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> disk </span><span style="color:#F97583">=</span><span style="color:#F97583"> try</span><span style="color:#79B8FF"> VZDiskImageStorageDeviceAttachment</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">url</span><span style="color:#E1E4E8">: diskURL, </span><span style="color:#79B8FF">readOnly</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">false</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.storageDevices </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [</span><span style="color:#79B8FF">VZVirtioBlockDeviceConfiguration</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">attachment</span><span style="color:#E1E4E8">: disk)]</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> network </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtioNetworkDeviceConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        network.attachment </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZNATNetworkDeviceAttachment</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.networkDevices </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [network]</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#E1E4E8">        config.pointingDevices </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [</span><span style="color:#79B8FF">VZMacTrackpadConfiguration</span><span style="color:#E1E4E8">()]</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.keyboards </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [</span><span style="color:#79B8FF">VZMacKeyboardConfiguration</span><span style="color:#E1E4E8">()]</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">        // Microphone and speakers: one VIRTIO sound device with an input</span></span>
+<span class="line"><span style="color:#6A737D">        // stream fed by the host's default input device and an output</span></span>
+<span class="line"><span style="color:#6A737D">        // stream played on the host's default output device.</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> input </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtioSoundDeviceInputStreamConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        input.source </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZHostAudioInputStreamSource</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> output </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtioSoundDeviceOutputStreamConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        output.sink </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZHostAudioOutputStreamSink</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> sound </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtioSoundDeviceConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        sound.streams </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [input, output]</span></span>
+<span class="line"><span style="color:#E1E4E8">        config.audioDevices </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [sound]</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">        try</span><span style="color:#E1E4E8"> config.</span><span style="color:#79B8FF">validate</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#F97583">        return</span><span style="color:#E1E4E8"> config</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">    // MARK: First launch: download and install macOS</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> fetchInstaller</span><span style="color:#E1E4E8">() {</span></span>
+<span class="line"><span style="color:#F97583">        if</span><span style="color:#E1E4E8"> fm.</span><span style="color:#79B8FF">fileExists</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">atPath</span><span style="color:#E1E4E8">: ipswURL.path) { </span><span style="color:#79B8FF">loadImage</span><span style="color:#E1E4E8">(); </span><span style="color:#F97583">return</span><span style="color:#E1E4E8"> }</span></span>
+<span class="line"><span style="color:#79B8FF">        status</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Finding the newest macOS this Mac can virtualize"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">        VZMacOSRestoreImage.</span><span style="color:#79B8FF">fetchLatestSupported</span><span style="color:#E1E4E8"> { result </span><span style="color:#F97583">in</span></span>
+<span class="line"><span style="color:#E1E4E8">            DispatchQueue.main.</span><span style="color:#79B8FF">async</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#F97583">                switch</span><span style="color:#E1E4E8"> result {</span></span>
+<span class="line"><span style="color:#F97583">                case</span><span style="color:#E1E4E8"> .</span><span style="color:#79B8FF">failure</span><span style="color:#E1E4E8">(</span><span style="color:#F97583">let</span><span style="color:#E1E4E8"> error)</span><span style="color:#F97583">:</span><span style="color:#79B8FF"> self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">fail</span><span style="color:#E1E4E8">(error)</span></span>
+<span class="line"><span style="color:#F97583">                case</span><span style="color:#E1E4E8"> .</span><span style="color:#79B8FF">success</span><span style="color:#E1E4E8">(</span><span style="color:#F97583">let</span><span style="color:#E1E4E8"> image)</span><span style="color:#F97583">:</span><span style="color:#79B8FF"> self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">download</span><span style="color:#E1E4E8">(image.</span><span style="color:#79B8FF">url</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">                }</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#E1E4E8">        }</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> download</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> url: URL) {</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> task </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> URLSession.shared.</span><span style="color:#79B8FF">downloadTask</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">with</span><span style="color:#E1E4E8">: url) { temp, </span><span style="color:#79B8FF">_</span><span style="color:#E1E4E8">, error </span><span style="color:#F97583">in</span></span>
+<span class="line"><span style="color:#6A737D">            // The temporary file is deleted when this handler returns, so move it first.</span></span>
+<span class="line"><span style="color:#F97583">            var</span><span style="color:#E1E4E8"> failure </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> error</span></span>
+<span class="line"><span style="color:#F97583">            if</span><span style="color:#F97583"> let</span><span style="color:#E1E4E8"> temp {</span></span>
+<span class="line"><span style="color:#F97583">                do</span><span style="color:#E1E4E8"> { </span><span style="color:#F97583">try</span><span style="color:#E1E4E8"> fm.</span><span style="color:#79B8FF">moveItem</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">at</span><span style="color:#E1E4E8">: temp, </span><span style="color:#79B8FF">to</span><span style="color:#E1E4E8">: ipswURL) } </span><span style="color:#F97583">catch</span><span style="color:#E1E4E8"> { failure </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> error }</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#E1E4E8">            DispatchQueue.main.</span><span style="color:#79B8FF">async</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#F97583">                if</span><span style="color:#F97583"> let</span><span style="color:#E1E4E8"> failure { </span><span style="color:#79B8FF">self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">fail</span><span style="color:#E1E4E8">(failure) } </span><span style="color:#F97583">else</span><span style="color:#E1E4E8"> { </span><span style="color:#79B8FF">self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">loadImage</span><span style="color:#E1E4E8">() }</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#E1E4E8">        }</span></span>
+<span class="line"><span style="color:#E1E4E8">        observers.</span><span style="color:#79B8FF">append</span><span style="color:#E1E4E8">(task.progress.</span><span style="color:#79B8FF">observe</span><span style="color:#E1E4E8">(\.fractionCompleted, </span><span style="color:#79B8FF">options</span><span style="color:#E1E4E8">: [.new]) { progress, </span><span style="color:#79B8FF">_</span><span style="color:#F97583"> in</span></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> percent </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> Int</span><span style="color:#E1E4E8">(progress.fractionCompleted </span><span style="color:#F97583">*</span><span style="color:#79B8FF"> 100</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">            DispatchQueue.main.</span><span style="color:#79B8FF">async</span><span style="color:#E1E4E8"> { </span><span style="color:#79B8FF">self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">status</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Downloading macOS: </span><span style="color:#9ECBFF">\(percent)</span><span style="color:#9ECBFF">%"</span><span style="color:#E1E4E8">) }</span></span>
+<span class="line"><span style="color:#E1E4E8">        })</span></span>
+<span class="line"><span style="color:#E1E4E8">        task.</span><span style="color:#79B8FF">resume</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> loadImage</span><span style="color:#E1E4E8">() {</span></span>
+<span class="line"><span style="color:#79B8FF">        status</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Reading the restore image"</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">        VZMacOSRestoreImage.</span><span style="color:#79B8FF">load</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">from</span><span style="color:#E1E4E8">: ipswURL) { result </span><span style="color:#F97583">in</span></span>
+<span class="line"><span style="color:#E1E4E8">            DispatchQueue.main.</span><span style="color:#79B8FF">async</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#F97583">                switch</span><span style="color:#E1E4E8"> result {</span></span>
+<span class="line"><span style="color:#F97583">                case</span><span style="color:#E1E4E8"> .</span><span style="color:#79B8FF">failure</span><span style="color:#E1E4E8">(</span><span style="color:#F97583">let</span><span style="color:#E1E4E8"> error)</span><span style="color:#F97583">:</span><span style="color:#79B8FF"> self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">fail</span><span style="color:#E1E4E8">(error)</span></span>
+<span class="line"><span style="color:#F97583">                case</span><span style="color:#E1E4E8"> .</span><span style="color:#79B8FF">success</span><span style="color:#E1E4E8">(</span><span style="color:#F97583">let</span><span style="color:#E1E4E8"> image)</span><span style="color:#F97583">:</span><span style="color:#79B8FF"> self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">install</span><span style="color:#E1E4E8">(image)</span></span>
+<span class="line"><span style="color:#E1E4E8">                }</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#E1E4E8">        }</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> install</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> image: VZMacOSRestoreImage) {</span></span>
+<span class="line"><span style="color:#F97583">        guard</span><span style="color:#F97583"> let</span><span style="color:#E1E4E8"> requirements </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> image.mostFeaturefulSupportedConfiguration,</span></span>
+<span class="line"><span style="color:#E1E4E8">              requirements.hardwareModel.isSupported </span><span style="color:#F97583">else</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#79B8FF">            fail</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">SkyboxError</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"This Mac cannot virtualize the macOS version in RestoreImage.ipsw."</span><span style="color:#E1E4E8">))</span></span>
+<span class="line"><span style="color:#F97583">            return</span></span>
+<span class="line"><span style="color:#E1E4E8">        }</span></span>
+<span class="line"><span style="color:#F97583">        do</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#F97583">            for</span><span style="color:#E1E4E8"> url </span><span style="color:#F97583">in</span><span style="color:#E1E4E8"> [diskURL, auxURL, machineIDURL, hardwareModelURL] { </span><span style="color:#F97583">try?</span><span style="color:#E1E4E8"> fm.</span><span style="color:#79B8FF">removeItem</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">at</span><span style="color:#E1E4E8">: url) }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> platform </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacPlatformConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">            platform.hardwareModel </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> requirements.hardwareModel</span></span>
+<span class="line"><span style="color:#E1E4E8">            platform.machineIdentifier </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacMachineIdentifier</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">            platform.auxiliaryStorage </span><span style="color:#F97583">=</span><span style="color:#F97583"> try</span><span style="color:#79B8FF"> VZMacAuxiliaryStorage</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">creatingStorageAt</span><span style="color:#E1E4E8">: auxURL,</span></span>
+<span class="line"><span style="color:#79B8FF">                                                                  hardwareModel</span><span style="color:#E1E4E8">: requirements.hardwareModel,</span></span>
+<span class="line"><span style="color:#79B8FF">                                                                  options</span><span style="color:#E1E4E8">: [])</span></span>
+<span class="line"><span style="color:#F97583">            try</span><span style="color:#E1E4E8"> requirements.hardwareModel.dataRepresentation.</span><span style="color:#79B8FF">write</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">to</span><span style="color:#E1E4E8">: hardwareModelURL)</span></span>
+<span class="line"><span style="color:#F97583">            try</span><span style="color:#E1E4E8"> platform.machineIdentifier.dataRepresentation.</span><span style="color:#79B8FF">write</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">to</span><span style="color:#E1E4E8">: machineIDURL)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">            // A sparse file: it takes real space only as the guest writes to it.</span></span>
+<span class="line"><span style="color:#E1E4E8">            fm.</span><span style="color:#79B8FF">createFile</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">atPath</span><span style="color:#E1E4E8">: diskURL.path, </span><span style="color:#79B8FF">contents</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">nil</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> handle </span><span style="color:#F97583">=</span><span style="color:#F97583"> try</span><span style="color:#79B8FF"> FileHandle</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">forWritingTo</span><span style="color:#E1E4E8">: diskURL)</span></span>
+<span class="line"><span style="color:#F97583">            try</span><span style="color:#E1E4E8"> handle.</span><span style="color:#79B8FF">truncate</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">atOffset</span><span style="color:#E1E4E8">: diskGiB </span><span style="color:#F97583">*</span><span style="color:#E1E4E8"> gib)</span></span>
+<span class="line"><span style="color:#F97583">            try</span><span style="color:#E1E4E8"> handle.</span><span style="color:#79B8FF">close</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> config </span><span style="color:#F97583">=</span><span style="color:#F97583"> try</span><span style="color:#79B8FF"> makeConfiguration</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">platform</span><span style="color:#E1E4E8">: platform,</span></span>
+<span class="line"><span style="color:#79B8FF">                                               minCPU</span><span style="color:#E1E4E8">: requirements.minimumSupportedCPUCount,</span></span>
+<span class="line"><span style="color:#79B8FF">                                               minMemory</span><span style="color:#E1E4E8">: requirements.minimumSupportedMemorySize)</span></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> machine </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtualMachine</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">configuration</span><span style="color:#E1E4E8">: config)</span></span>
+<span class="line"><span style="color:#E1E4E8">            vm </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> machine</span></span>
+<span class="line"><span style="color:#E1E4E8">            vmView.virtualMachine </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> machine</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> installer </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacOSInstaller</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">virtualMachine</span><span style="color:#E1E4E8">: machine, </span><span style="color:#79B8FF">restoringFromImageAt</span><span style="color:#E1E4E8">: ipswURL)</span></span>
+<span class="line"><span style="color:#79B8FF">            self</span><span style="color:#E1E4E8">.installer </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> installer</span></span>
+<span class="line"><span style="color:#E1E4E8">            observers.</span><span style="color:#79B8FF">append</span><span style="color:#E1E4E8">(installer.progress.</span><span style="color:#79B8FF">observe</span><span style="color:#E1E4E8">(\.fractionCompleted, </span><span style="color:#79B8FF">options</span><span style="color:#E1E4E8">: [.initial, .new]) { progress, </span><span style="color:#79B8FF">_</span><span style="color:#F97583"> in</span></span>
+<span class="line"><span style="color:#F97583">                let</span><span style="color:#E1E4E8"> percent </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> Int</span><span style="color:#E1E4E8">(progress.fractionCompleted </span><span style="color:#F97583">*</span><span style="color:#79B8FF"> 100</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">                DispatchQueue.main.</span><span style="color:#79B8FF">async</span><span style="color:#E1E4E8"> { </span><span style="color:#79B8FF">self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">status</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Installing macOS: </span><span style="color:#9ECBFF">\(percent)</span><span style="color:#9ECBFF">%"</span><span style="color:#E1E4E8">) }</span></span>
+<span class="line"><span style="color:#E1E4E8">            })</span></span>
+<span class="line"><span style="color:#E1E4E8">            installer.</span><span style="color:#79B8FF">install</span><span style="color:#E1E4E8"> { result </span><span style="color:#F97583">in</span></span>
+<span class="line"><span style="color:#F97583">                switch</span><span style="color:#E1E4E8"> result {</span></span>
+<span class="line"><span style="color:#F97583">                case</span><span style="color:#E1E4E8"> .</span><span style="color:#79B8FF">failure</span><span style="color:#E1E4E8">(</span><span style="color:#F97583">let</span><span style="color:#E1E4E8"> error)</span><span style="color:#F97583">:</span></span>
+<span class="line"><span style="color:#79B8FF">                    self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">fail</span><span style="color:#E1E4E8">(error)</span></span>
+<span class="line"><span style="color:#F97583">                case</span><span style="color:#E1E4E8"> .success</span><span style="color:#F97583">:</span></span>
+<span class="line"><span style="color:#E1E4E8">                    fm.</span><span style="color:#79B8FF">createFile</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">atPath</span><span style="color:#E1E4E8">: installedMarkerURL.path, </span><span style="color:#79B8FF">contents</span><span style="color:#E1E4E8">: </span><span style="color:#79B8FF">nil</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#F97583">                    let</span><span style="color:#E1E4E8"> alert </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> NSAlert</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">                    alert.messageText </span><span style="color:#F97583">=</span><span style="color:#9ECBFF"> "macOS is installed"</span></span>
+<span class="line"><span style="color:#E1E4E8">                    alert.informativeText </span><span style="color:#F97583">=</span><span style="color:#9ECBFF"> "Open Skybox again to boot the virtual machine."</span></span>
+<span class="line"><span style="color:#E1E4E8">                    alert.</span><span style="color:#79B8FF">runModal</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">                    NSApp.</span><span style="color:#79B8FF">terminate</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">nil</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">                }</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#E1E4E8">        } </span><span style="color:#F97583">catch</span><span style="color:#E1E4E8"> { </span><span style="color:#79B8FF">fail</span><span style="color:#E1E4E8">(error) }</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">    // MARK: Every later launch: boot the VM</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> boot</span><span style="color:#E1E4E8">() {</span></span>
+<span class="line"><span style="color:#F97583">        do</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#F97583">            guard</span><span style="color:#F97583"> let</span><span style="color:#E1E4E8"> model </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacHardwareModel</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">dataRepresentation</span><span style="color:#E1E4E8">: </span><span style="color:#F97583">try</span><span style="color:#79B8FF"> Data</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">contentsOf</span><span style="color:#E1E4E8">: hardwareModelURL)),</span></span>
+<span class="line"><span style="color:#F97583">                  let</span><span style="color:#E1E4E8"> identifier </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacMachineIdentifier</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">dataRepresentation</span><span style="color:#E1E4E8">: </span><span style="color:#F97583">try</span><span style="color:#79B8FF"> Data</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">contentsOf</span><span style="color:#E1E4E8">: machineIDURL)) </span><span style="color:#F97583">else</span><span style="color:#E1E4E8"> {</span></span>
+<span class="line"><span style="color:#F97583">                throw</span><span style="color:#79B8FF"> SkyboxError</span><span style="color:#E1E4E8">(</span><span style="color:#9ECBFF">"Skybox.bundle is damaged. Delete it, keeping RestoreImage.ipsw, and reinstall."</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> platform </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacPlatformConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">            platform.hardwareModel </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> model</span></span>
+<span class="line"><span style="color:#E1E4E8">            platform.machineIdentifier </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> identifier</span></span>
+<span class="line"><span style="color:#E1E4E8">            platform.auxiliaryStorage </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZMacAuxiliaryStorage</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">contentsOf</span><span style="color:#E1E4E8">: auxURL)</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">            let</span><span style="color:#E1E4E8"> machine </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtualMachine</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">configuration</span><span style="color:#E1E4E8">: </span><span style="color:#F97583">try</span><span style="color:#79B8FF"> makeConfiguration</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">platform</span><span style="color:#E1E4E8">: platform))</span></span>
+<span class="line"><span style="color:#E1E4E8">            machine.delegate </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> self</span></span>
+<span class="line"><span style="color:#E1E4E8">            vm </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> machine</span></span>
+<span class="line"><span style="color:#E1E4E8">            vmView.virtualMachine </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> machine</span></span>
+<span class="line"><span style="color:#E1E4E8">            machine.</span><span style="color:#79B8FF">start</span><span style="color:#E1E4E8"> { result </span><span style="color:#F97583">in</span></span>
+<span class="line"><span style="color:#F97583">                if</span><span style="color:#F97583"> case</span><span style="color:#E1E4E8"> .</span><span style="color:#79B8FF">failure</span><span style="color:#E1E4E8">(</span><span style="color:#F97583">let</span><span style="color:#E1E4E8"> error) </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> result { </span><span style="color:#79B8FF">self</span><span style="color:#E1E4E8">.</span><span style="color:#79B8FF">fail</span><span style="color:#E1E4E8">(error) }</span></span>
+<span class="line"><span style="color:#E1E4E8">            }</span></span>
+<span class="line"><span style="color:#E1E4E8">        } </span><span style="color:#F97583">catch</span><span style="color:#E1E4E8"> { </span><span style="color:#79B8FF">fail</span><span style="color:#E1E4E8">(error) }</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> guestDidStop</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> virtualMachine: VZVirtualMachine) {</span></span>
+<span class="line"><span style="color:#E1E4E8">        NSApp.</span><span style="color:#79B8FF">terminate</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">nil</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> virtualMachine</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> virtualMachine: VZVirtualMachine, </span><span style="color:#B392F0">didStopWithError</span><span style="color:#E1E4E8"> error: </span><span style="color:#79B8FF">Error</span><span style="color:#E1E4E8">) {</span></span>
+<span class="line"><span style="color:#79B8FF">        fail</span><span style="color:#E1E4E8">(error)</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#6A737D">    // MARK: Helpers</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> status</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> text: </span><span style="color:#79B8FF">String</span><span style="color:#E1E4E8">) {</span></span>
+<span class="line"><span style="color:#E1E4E8">        window.title </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> text</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">    func</span><span style="color:#B392F0"> fail</span><span style="color:#E1E4E8">(</span><span style="color:#B392F0">_</span><span style="color:#E1E4E8"> error: </span><span style="color:#79B8FF">Error</span><span style="color:#E1E4E8">) {</span></span>
+<span class="line"><span style="color:#F97583">        let</span><span style="color:#E1E4E8"> alert </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> NSAlert</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">error</span><span style="color:#E1E4E8">: error)</span></span>
+<span class="line"><span style="color:#E1E4E8">        alert.</span><span style="color:#79B8FF">runModal</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">        NSApp.</span><span style="color:#79B8FF">terminate</span><span style="color:#E1E4E8">(</span><span style="color:#79B8FF">nil</span><span style="color:#E1E4E8">)</span></span>
+<span class="line"><span style="color:#E1E4E8">    }</span></span>
+<span class="line"><span style="color:#E1E4E8">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> app </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> NSApplication.shared</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> delegate </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> AppDelegate</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">app.delegate </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> delegate</span></span>
+<span class="line"><span style="color:#E1E4E8">app.</span><span style="color:#79B8FF">setActivationPolicy</span><span style="color:#E1E4E8">(.regular)</span></span>
+<span class="line"><span style="color:#E1E4E8">app.</span><span style="color:#79B8FF">run</span><span style="color:#E1E4E8">()</span></span></code></pre>
+<h3 id="infoplist">Info.plist</h3>
+<p>The microphone line is required. Without it macOS denies the app microphone access and the guest hears silence (<a href="https://developer.apple.com/documentation/virtualization/audio">Apple: Audio</a>).</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="xml"><code><span class="line"><span style="color:#E1E4E8">&lt;?</span><span style="color:#85E89D">xml</span><span style="color:#B392F0"> version</span><span style="color:#E1E4E8">=</span><span style="color:#9ECBFF">"1.0"</span><span style="color:#B392F0"> encoding</span><span style="color:#E1E4E8">=</span><span style="color:#9ECBFF">"UTF-8"</span><span style="color:#E1E4E8">?&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;!</span><span style="color:#F97583">DOCTYPE</span><span style="color:#79B8FF"> plist</span><span style="color:#E1E4E8"> PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;</span><span style="color:#85E89D">plist</span><span style="color:#B392F0"> version</span><span style="color:#E1E4E8">=</span><span style="color:#9ECBFF">"1.0"</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;</span><span style="color:#85E89D">dict</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;CFBundleExecutable&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;Skybox&lt;/</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;CFBundleIdentifier&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;local.skybox&lt;/</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;CFBundleName&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;Skybox&lt;/</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;CFBundlePackageType&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;APPL&lt;/</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;CFBundleShortVersionString&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;1.0&lt;/</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;NSHighResolutionCapable&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">true</span><span style="color:#E1E4E8">/&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;NSMicrophoneUsageDescription&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;Skybox passes your microphone to the virtual machine.&lt;/</span><span style="color:#85E89D">string</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;/</span><span style="color:#85E89D">dict</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;/</span><span style="color:#85E89D">plist</span><span style="color:#E1E4E8">&gt;</span></span></code></pre>
+<h3 id="skyboxentitlements">skybox.entitlements</h3>
+<p>The first key lets the app create virtual machines. The second lets it open the microphone.</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="xml"><code><span class="line"><span style="color:#E1E4E8">&lt;?</span><span style="color:#85E89D">xml</span><span style="color:#B392F0"> version</span><span style="color:#E1E4E8">=</span><span style="color:#9ECBFF">"1.0"</span><span style="color:#B392F0"> encoding</span><span style="color:#E1E4E8">=</span><span style="color:#9ECBFF">"UTF-8"</span><span style="color:#E1E4E8">?&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;!</span><span style="color:#F97583">DOCTYPE</span><span style="color:#79B8FF"> plist</span><span style="color:#E1E4E8"> PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;</span><span style="color:#85E89D">plist</span><span style="color:#B392F0"> version</span><span style="color:#E1E4E8">=</span><span style="color:#9ECBFF">"1.0"</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;</span><span style="color:#85E89D">dict</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;com.apple.security.virtualization&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">true</span><span style="color:#E1E4E8">/&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">    &lt;</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;com.apple.security.device.audio-input&lt;/</span><span style="color:#85E89D">key</span><span style="color:#E1E4E8">&gt;&lt;</span><span style="color:#85E89D">true</span><span style="color:#E1E4E8">/&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;/</span><span style="color:#85E89D">dict</span><span style="color:#E1E4E8">&gt;</span></span>
+<span class="line"><span style="color:#E1E4E8">&lt;/</span><span style="color:#85E89D">plist</span><span style="color:#E1E4E8">&gt;</span></span></code></pre>
+<h3 id="build-and-sign">Build and sign</h3>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#79B8FF">cd</span><span style="color:#9ECBFF"> ~/skybox</span></span>
+<span class="line"><span style="color:#B392F0">mkdir</span><span style="color:#79B8FF"> -p</span><span style="color:#9ECBFF"> Skybox.app/Contents/MacOS</span></span>
+<span class="line"><span style="color:#B392F0">swiftc</span><span style="color:#79B8FF"> -O</span><span style="color:#9ECBFF"> main.swift</span><span style="color:#79B8FF"> -o</span><span style="color:#9ECBFF"> Skybox.app/Contents/MacOS/Skybox</span></span>
+<span class="line"><span style="color:#B392F0">cp</span><span style="color:#9ECBFF"> Info.plist</span><span style="color:#9ECBFF"> Skybox.app/Contents/Info.plist</span></span>
+<span class="line"><span style="color:#B392F0">codesign</span><span style="color:#79B8FF"> --force</span><span style="color:#79B8FF"> --sign</span><span style="color:#9ECBFF"> -</span><span style="color:#79B8FF"> --entitlements</span><span style="color:#9ECBFF"> skybox.entitlements</span><span style="color:#9ECBFF"> Skybox.app</span></span></code></pre>
+<p><code>--sign -</code> is an ad hoc signature, so no Apple Developer account is involved. The app runs only on the Mac that built it, which is all this needs.</p>
+<h2 id="install-macos-in-the-guest">Install macOS in the guest</h2>
+<ol>
+<li>Run <code>open ~/skybox/Skybox.app</code>.</li>
+<li>Click Allow when macOS asks whether Skybox may use the microphone.</li>
+<li>Wait. The window title shows the download and then the install percentage. The installer is a multi-gigabyte file, so the download is the slow part.</li>
+<li>When the “macOS is installed” message appears, click OK. Skybox quits.</li>
+<li>Open Skybox again. The guest boots into Setup Assistant.</li>
+<li>Create a local user. Skip the Apple Account sign-in; Skydive does not need it, and the guest stays cleaner without your iCloud data.</li>
+<li>In the guest, open System Settings &gt; General &gt; Software Update and install any pending update.</li>
+</ol>
+<p>Everything lives in <code>~/Skybox.bundle</code>: the disk image, the machine identity and the installer. To shut down, use Apple menu &gt; Shut Down inside the guest. Closing the window is the same as pulling the power cord.</p>
+<p>Once the guest is set up and shut down, keep a clean copy. On APFS the clone is instant and takes no extra space until the two diverge:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#B392F0">cp</span><span style="color:#79B8FF"> -Rc</span><span style="color:#9ECBFF"> ~/Skybox.bundle</span><span style="color:#9ECBFF"> ~/Skybox-clean.bundle</span></span></code></pre>
+<p>To roll back, delete <code>~/Skybox.bundle</code> and clone the clean copy back.</p>
+<h2 id="pass-through-the-microphone-and-speakers">Pass through the microphone and speakers</h2>
+<p>The guest gets one virtual sound card with two streams: an input fed by the host’s microphone and an output played on the host’s speakers. These seven lines in <code>makeConfiguration</code> do it:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="swift"><code><span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> input </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtioSoundDeviceInputStreamConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">input.source </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZHostAudioInputStreamSource</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> output </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtioSoundDeviceOutputStreamConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">output.sink </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZHostAudioOutputStreamSink</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#F97583">let</span><span style="color:#E1E4E8"> sound </span><span style="color:#F97583">=</span><span style="color:#79B8FF"> VZVirtioSoundDeviceConfiguration</span><span style="color:#E1E4E8">()</span></span>
+<span class="line"><span style="color:#E1E4E8">sound.streams </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [input, output]</span></span>
+<span class="line"><span style="color:#E1E4E8">config.audioDevices </span><span style="color:#F97583">=</span><span style="color:#E1E4E8"> [sound]</span></span></code></pre>
+<p>Speakers need nothing else. The microphone has to be allowed at three points, and voice fails silently if any one is missing:</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>What allows it</th>
+<th>Where to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>App bundle</td>
+<td><code>NSMicrophoneUsageDescription</code> in Info.plist and the <code>audio-input</code> entitlement</td>
+<td>Already in the files above</td>
+</tr>
+<tr>
+<td>Host macOS</td>
+<td>The Allow click on Skybox’s first launch</td>
+<td>Host: System Settings &gt; Privacy &amp; Security &gt; Microphone &gt; Skybox</td>
+</tr>
+<tr>
+<td>Guest macOS</td>
+<td>The microphone prompt during Skydive setup</td>
+<td>Guest: System Settings &gt; Privacy &amp; Security &gt; Microphone</td>
+</tr>
+</tbody>
+</table>
+<h3 id="test-it-before-you-install-skydive">Test it before you install Skydive</h3>
+<ol>
+<li>In the guest, open System Settings &gt; Sound.</li>
+<li>Under Output, pick the listed device and play an alert sound. You should hear it on the host’s speakers.</li>
+<li>Under Input, pick the listed device and talk. The input level meter should move, and the host’s menu bar should show the orange microphone indicator.</li>
+</ol>
+<h3 id="choosing-the-device">Choosing the device</h3>
+<p>The guest has no device picker of its own. It follows whatever the host uses as its default input and output. To move Skydive to a headset, select the headset on the host in System Settings &gt; Sound, or from the Sound menu in Control Center. A USB or Bluetooth microphone is not handed to the guest as a device; the guest only ever sees the one virtual microphone.</p>
+<p>Use headphones for voice sessions. With open speakers the microphone picks up the guest’s own audio.</p>
+<h2 id="sandbox-the-guests-network">Sandbox the guest’s network</h2>
+<p>By default the guest can reach the host and every device on your LAN. The host’s built-in <code>pf</code> firewall narrows that to internet access only.</p>
+<p>The guest sits on a private subnet behind the host, normally <code>192.168.64.0/24</code>, with the host as its gateway at <code>192.168.64.1</code>. All guest traffic enters the host on one bridge interface, so the rules filter there. The guest still needs DHCP and DNS from the gateway address; everything else aimed at the host or a private address is dropped.</p>
+<ol>
+<li>With the guest running, find the bridge and its subnet on the host: <code>ifconfig | grep -A4 '^bridge1'</code>. It is usually <code>bridge100</code>, and a higher number if other VMs or containers are running.</li>
+<li>Save the rules below as <code>/etc/pf.anchors/skybox</code>, changing the three values at the top if yours differ.</li>
+<li>Load them and enable the firewall.</li>
+<li>Check from inside the guest.</li>
+</ol>
+<h3 id="etcpfanchorsskybox">/etc/pf.anchors/skybox</h3>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>vm_if  = "bridge100"</span></span>
+<span class="line"><span>vm_net = "192.168.64.0/24"</span></span>
+<span class="line"><span>vm_gw  = "192.168.64.1"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span># DHCP and DNS from the host's gateway address</span></span>
+<span class="line"><span>pass  in quick on $vm_if proto udp from any to any port 67</span></span>
+<span class="line"><span>pass  in quick on $vm_if proto { udp tcp } from $vm_net to $vm_gw port 53</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span># No host, no LAN, no link-local, no multicast</span></span>
+<span class="line"><span>block in quick on $vm_if from $vm_net to { 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 224.0.0.0/4 }</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span># IPv4 only, so there is no IPv6 path around the rules above</span></span>
+<span class="line"><span>block in quick on $vm_if inet6</span></span></code></pre>
+<h3 id="load-the-rules">Load the rules</h3>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="sh"><code><span class="line"><span style="color:#B392F0">sudo</span><span style="color:#9ECBFF"> pfctl</span><span style="color:#79B8FF"> -a</span><span style="color:#9ECBFF"> com.apple/skybox</span><span style="color:#79B8FF"> -f</span><span style="color:#9ECBFF"> /etc/pf.anchors/skybox</span></span>
+<span class="line"><span style="color:#B392F0">sudo</span><span style="color:#9ECBFF"> pfctl</span><span style="color:#79B8FF"> -E</span></span></code></pre>
+<p>The stock <code>/etc/pf.conf</code> already evaluates every anchor under <code>com.apple/</code>, so loading the rules there needs no edit to that file.</p>
+<h3 id="check-from-inside-the-guest">Check from inside the guest</h3>
+<table>
+<thead>
+<tr>
+<th>Command in the guest’s Terminal</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>curl -I https://example.com</code></td>
+<td>A response</td>
+</tr>
+<tr>
+<td><code>ping -c 2 &lt;your router's LAN address&gt;</code></td>
+<td>No reply</td>
+</tr>
+<tr>
+<td><code>nc -vz -G 3 192.168.64.1 22</code></td>
+<td>Times out</td>
+</tr>
+<tr>
+<td><code>nc -vz -G 3 &lt;another LAN device&gt; 80</code></td>
+<td>Times out</td>
+</tr>
+</tbody>
+</table>
+<p>Restart the guest after loading the rules. Connections it opened earlier keep working until they close.</p>
+<h3 id="what-the-rules-do-and-do-not-cover">What the rules do and do not cover</h3>
+<ul>
+<li>The router’s own address is blocked. The guest reaches the internet through it but cannot open its admin page.</li>
+<li>The rules do not survive a host reboot. Run the two load commands again after each restart.</li>
+<li>To remove them: <code>sudo pfctl -a com.apple/skybox -F rules</code>.</li>
+<li>Outbound internet stays open. The rules stop the guest from reaching your other machines, not from sending data out.</li>
+</ul>
+<h2 id="install-and-run-skydive-in-the-guest">Install and run Skydive in the guest</h2>
+<p>Everything in this section happens inside the VM window. The steps are OpenAI’s own setup flow (<a href="https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac">Using Skydive on your Mac</a>).</p>
+<ol>
+<li>In the guest’s Safari, download the ChatGPT desktop app for Mac from OpenAI (<a href="https://learn.chatgpt.com/docs/app">app page</a>) and move it to Applications.</li>
+<li>Open ChatGPT and sign in with the Pro or Business Premium account.</li>
+<li>Choose Check for Updates from the app menu, then quit and reopen ChatGPT.</li>
+<li>Select Skydive at the bottom of the sidebar, next to your profile.</li>
+<li>Allow Screen Recording when prompted.</li>
+<li>Allow Accessibility (macOS may label it “Device Control and Data Access”). If Skydive is not in the list, drag its icon from the setup window into the list and turn on the switch.</li>
+<li>Allow the microphone. This is the guest-side permission from the table above.</li>
+<li>Pick a keyboard shortcut. The default is Control + Space.</li>
+</ol>
+<p>After setup, press the shortcut while the VM window has focus. Skybox sends system keys to the guest, so Control + Space reaches Skydive and not the host. Command + D switches between Voice and Typing.</p>
+<p>Two habits from OpenAI’s guidance carry over unchanged. Watch what it does before it sends a message or shares anything sensitive. To stop a task, use the Stop button or press Esc twice within one second.</p>
+<p>The guest is only as isolated as you keep it. Skydive can see and use any account you sign in to inside the VM, and the network rules do not limit what it sends to the internet. Sign in to what the task needs and nothing else.</p>
+<h2 id="troubleshooting-and-limits">Troubleshooting and limits</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Skybox quits at launch with a virtualization error</td>
+<td>The entitlements were not applied</td>
+<td>Run the <code>codesign</code> line again, then check with <code>codesign -d --entitlements - Skybox.app</code></td>
+</tr>
+<tr>
+<td>Guest input meter stays flat</td>
+<td>Host microphone permission is off</td>
+<td>Host: System Settings &gt; Privacy &amp; Security &gt; Microphone &gt; turn on Skybox, then restart Skybox</td>
+</tr>
+<tr>
+<td>Microphone worked, then stopped after a rebuild</td>
+<td>Each ad hoc build has a new signature, so the host forgets the old grant</td>
+<td>Run <code>tccutil reset Microphone local.skybox</code> on the host and allow it again</td>
+</tr>
+<tr>
+<td>No microphone prompt ever appeared</td>
+<td>Info.plist is missing from the bundle</td>
+<td>Copy it to <code>Skybox.app/Contents/Info.plist</code> and sign again</td>
+</tr>
+<tr>
+<td>Sound comes from the wrong speakers</td>
+<td>The guest follows the host’s default output</td>
+<td>Change the output device on the host</td>
+</tr>
+<tr>
+<td>Install fails partway</td>
+<td>Interrupted download or full disk</td>
+<td>Free space and reopen Skybox; it reuses <code>RestoreImage.ipsw</code> if the download finished</td>
+</tr>
+<tr>
+<td>Skydive is missing from the ChatGPT sidebar</td>
+<td>Plan, region or an old app build</td>
+<td>Confirm the account is Pro or Business Premium, then Check for Updates and relaunch</td>
+</tr>
+<tr>
+<td>Control + Space opens the host’s input menu</td>
+<td>The VM window does not have focus</td>
+<td>Click inside the VM window first</td>
+</tr>
+</tbody>
+</table>
+<p>Known limits:</p>
+<ul>
+<li>Skydive streams live video of the screen, so a starved guest feels slow. Raise <code>cpuCount</code> and <code>memoryGiB</code> at the top of <code>main.swift</code> and rebuild if it lags.</li>
+<li>The disk size is fixed at install. Change <code>diskGiB</code> before the first launch.</li>
+<li>Listening counts against your Skydive allowance even when you are not speaking, so mute or close it when idle.</li>
+</ul>
+<h2 id="sources">Sources</h2>
+<ul>
+<li><a href="https://openai.com/index/meet-skydive/">Meet Skydive</a>, OpenAI, December 14, 2026</li>
+<li><a href="https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac">Using Skydive on your Mac</a>, OpenAI Help Center</li>
+<li><a href="https://developer.apple.com/documentation/virtualization/audio">Audio</a>, Apple Virtualization framework documentation</li>
+<li><a href="https://developer.apple.com/documentation/virtualization/installing-macos-on-a-virtual-machine">Installing macOS on a virtual machine</a>, Apple</li>
+<li><a href="https://developer.apple.com/documentation/virtualization/running-macos-in-a-virtual-machine-on-apple-silicon">Running macOS in a virtual machine on Apple silicon</a>, Apple sample code</li>
+</ul>
+<p>Was this article helpful? Got feedback? Email <a href="mailto:feedback@totallylegitsite.com">feedback@totallylegitsite.com</a></p>
+  </div> </article>  </main> <footer class="bg-gray-800 text-white py-8"> <div class="container mx-auto px-4"> <div class="flex flex-col md:flex-row justify-between items-center"> <div class="mb-4 md:mb-0"> <p>© 2026 Matthew Domko. All rights reserved.</p> </div> <div class="flex space-x-4"> <a href="https://linkedin.com/in/matthewdomko" class="text-gray-300 hover:text-white" aria-label="LinkedIn"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" class="w-5 h-5"> <path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"></path> </svg> </a> <a href="https://github.com/hashtagcyber" class="text-gray-300 hover:text-white" aria-label="GitHub"> <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" class="w-5 h-5"> <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"></path> </svg> </a> </div> </div> </div> </footer> </body> </html>
